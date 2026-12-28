@@ -19,7 +19,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8100
 ```
 
-- 대시보드: http://127.0.0.1:8100
+- 소개 페이지: http://127.0.0.1:8100
+- 대시보드: http://127.0.0.1:8100/dashboard
 - API 문서: http://127.0.0.1:8100/docs
 - AI 이용 안내문: http://127.0.0.1:8100/ai-guide.txt
 
@@ -119,7 +120,7 @@ curl -X POST http://127.0.0.1:8100/api/jobs/1/reject \
 - `main.py`: FastAPI 서버
 - `security.py`: 요청 횟수 제한과 운영자 인증
 - `render.yaml`: Render 배포 설정
-- `static/`: 대시보드 화면
+- `static/`: 소개 페이지와 대시보드 화면
 - `ai-guide.txt`: AI 이용 안내문
 - `demo_seed.py`: 자동 시연
 - `tests/`: pytest 테스트
@@ -178,7 +179,7 @@ $env:DATABASE_URL = "여기에_Neon_연결_문자열"
 5. `owl-bank` 저장소를 선택합니다. Render가 `render.yaml`을 읽어 싱가포르 지역의 무료 Python 웹서비스를 준비합니다.
 6. 입력 칸이 나오면 `DATABASE_URL`에 Neon 연결 문자열을, `ADMIN_KEY`에 2단계에서 만든 키를 넣습니다.
 7. **Deploy Blueprint**를 누르고 배포가 끝날 때까지 기다립니다.
-8. 서비스 화면 위쪽의 `https://....onrender.com` 주소를 열면 부엉이은행 대시보드가 보입니다.
+8. 서비스 화면 위쪽의 `https://....onrender.com` 주소를 열면 부엉이은행 소개 페이지가 보입니다. 대시보드는 주소 뒤에 `/dashboard`를 붙여 엽니다.
 9. 나중에 값을 바꾸려면 서비스의 **Environment** 메뉴에서 수정하고 저장합니다.
 
 무료 플랜은 한동안 접속이 없으면 서버가 잠듭니다. 다시 접속하면 깨어나는 데 1분 정도 걸릴 수 있습니다.

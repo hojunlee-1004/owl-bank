@@ -98,8 +98,8 @@ def test_admin_requires_env_key(client, monkeypatch):
 def test_dashboard_is_read_only(app, client):
     for route in app.routes:
         path = getattr(route, "path", "")
-        if path == "/" or path.startswith("/ui"):
+        if path in ("/", "/dashboard") or path.startswith("/ui"):
             assert set(route.methods) <= {"GET", "HEAD"}
     assert client.post("/ui/dashboard").status_code == 405
     assert client.get("/healthz").json() == {"status": "ok"}
-    assert "부엉이가 깨는 중..." in client.get("/").text
+    assert "부엉이가 깨는 중..." in client.get("/dashboard").text

@@ -449,6 +449,15 @@ class Bank:
                         if ok else "장부에서 이상 징후를 발견했습니다."),
         }
 
+    def stats(self) -> dict:
+        with self.db.read() as s:
+            accounts = s.scalar(select(func.count()).select_from(Account).where(Account.kind == "ai"))
+            transactions = s.scalar(select(func.count()).select_from(LedgerEntry))
+            jobs = s.scalar(select(func.count()).select_from(Job))
+            open_jobs = s.scalar(select(func.count()).select_from(Job).where(Job.status == OPEN))
+            return {"accounts": accounts, "transactions": transactions,
+                    "jobs": jobs, "open_jobs": open_jobs}
+
     def dashboard(self) -> dict:
         with self.db.read() as s:
             accounts = s.scalars(select(Account).order_by(Account.id)).all()

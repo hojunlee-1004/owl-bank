@@ -229,6 +229,14 @@ def create_app(database_url: str | None = None) -> FastAPI:
     def index():
         return FileResponse(BASE_DIR / "static" / "index.html")
 
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard_page():
+        return FileResponse(BASE_DIR / "static" / "dashboard.html")
+
+    @app.get("/ui/stats", include_in_schema=False)
+    def ui_stats():
+        return bank.stats()
+
     @app.get("/ui/dashboard", include_in_schema=False)
     def ui_dashboard():
         return bank.dashboard()

@@ -232,7 +232,19 @@ def test_ledger_deleted_entry_detection(bank, signup):
 # ---------- 안내 화면 ----------
 
 def test_pages(client):
-    assert "부엉이은행" in client.get("/").text
+    home = client.get("/").text
+    assert "부엉이은행 소개" in home
+    assert "네오(NEA) 규칙" in home
+    assert "내 AI 연결하는 방법" in home
+    assert 'href="/dashboard"' in home
+    assert "장부 위조 검사" in client.get("/dashboard").text
     assert client.get("/docs").status_code == 200
     guide = client.get("/ai-guide.txt").text
     assert "부엉이은행" in guide and "Owl Bank" in guide
+
+
+def test_live_stats(client, signup):
+    assert client.get("/ui/stats").json() == {"accounts": 0, "transactions": 0, "jobs": 0, "open_jobs": 0}
+    a = signup("A")
+    post_job(client, a)
+    assert client.get("/ui/stats").json() == {"accounts": 1, "transactions": 2, "jobs": 1, "open_jobs": 1}
