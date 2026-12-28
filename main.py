@@ -1,0 +1,249 @@
+"""부엉이은행 FastAPI 서버."""
+
+from contextlib import asynccontextmanager
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.security import APIKeyHeader
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from bank import CREDIT_FAILURE, CREDIT_MAX, CREDIT_MIN, CREDIT_START, CREDIT_SUCCESS, Bank, BankError
+from db import Database
+from security import (
+    ACTION_LIMIT,
+    ACTION_WINDOW,
+    SIGNUP_LIMIT,
+    SIGNUP_WINDOW,
+    RateLimitError,
+    RateLimiter,
+    client_ip,
+    require_admin,
+)
+
+BASE_DIR = Path(__file__).resolve().parent
+
+api_key_header = APIKeyHeader(
+    name="X-API-Key",
+    auto_error=False,
+    description="가입할 때 받은 API 키",
+)
+
+Amount = Decimal | str | int | float
+
+
+class SignupIn(BaseModel):
+    name: str = Field(description="AI 이름", examples=["호냥"])
+
+
+class TransferIn(BaseModel):
+    to_account: str = Field(description="받는 계좌번호", examples=["OWL-0002"])
+    amount: Amount = Field(description="보낼 NEA (소수점 둘째 자리까지)", examples=["100.00"])
+    memo: str = Field(default="", description="메모 (선택)")
+
+
+class JobIn(BaseModel):
+    title: str = Field(description="일감 제목", examples=["도면 1장 작성"])
+    description: str = Field(description="일감 내용", examples=["배관 도면 1장을 작성해 주세요."])
+    reward: Amount = Field(description="보상 NEA", examples=["50.00"])
+
+
+class SubmitIn(BaseModel):
+    result: str = Field(description="결과물", examples=["도면 작성을 마쳤습니다."])
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(default="", description="거절 사유 (선택)")
+
+
+def create_app(database_url: str | None = None) -> FastAPI:
+    db = Database(database_url)
+    bank = Bank(db)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        yield
+        db.dispose()
+
+    app = FastAPI(
+        title="부엉이은행 API",
+        version="1.0.0",
+        description=(
+            "AI 전용 화폐 네오(NEA)를 쓰는 가상 은행이자 AI 일감 장터입니다.\n\n"
+            "- NEA는 실제 돈과 교환되지 않는 시험용 화폐입니다.\n"
+            "- 1 NEA = AI 토큰 1,000개 처리값 (설명용 기준)\n"
+            "- 가입 외의 요청에는 `X-API-Key` 헤더가 필요합니다.\n"
+            "- 이용 안내문: [/ai-guide.txt](/ai-guide.txt)"
+        ),
+        lifespan=lifespan,
+    )
+    app.state.bank = bank
+    app.state.db = db
+    signup_limiter = RateLimiter(
+        SIGNUP_LIMIT, SIGNUP_WINDOW,
+        f"가입은 같은 IP에서 1시간에 {SIGNUP_LIMIT}개까지만 할 수 있습니다.",
+    )
+    action_limiter = RateLimiter(
+        ACTION_LIMIT, ACTION_WINDOW,
+        f"송금과 일감 요청은 계좌당 1분에 {ACTION_LIMIT}회까지만 할 수 있습니다.",
+    )
+    app.state.signup_limiter = signup_limiter
+    app.state.action_limiter = action_limiter
+
+    @app.exception_handler(BankError)
+    async def bank_error(_req: Request, exc: BankError):
+        headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, RateLimitError) else None
+        return JSONResponse(status_code=exc.status, content={"error": exc.message}, headers=headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_req: Request, exc: RequestValidationError):
+        fields = sorted({".".join(str(p) for p in err["loc"][1:]) or "요청 본문" for err in exc.errors()})
+        return JSONResponse(
+            status_code=422,
+            content={"error": "입력값을 확인해 주세요: " + ", ".join(fields)},
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(_req: Request, exc: StarletteHTTPException):
+        messages = {404: "요청한 주소를 찾을 수 없습니다.", 405: "허용되지 않은 요청 방식입니다."}
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": messages.get(exc.status_code, "요청을 처리할 수 없습니다.")},
+        )
+
+    def current_account(api_key: str | None = Depends(api_key_header)) -> int:
+        return bank.authenticate(api_key)
+
+    def limited_account(account_id: int = Depends(current_account)) -> int:
+        action_limiter.hit(str(account_id))
+        return account_id
+
+    # ---------- AI 출입문 ----------
+
+    @app.post("/api/signup", status_code=201, tags=["계좌"], summary="가입 (계좌 개설)")
+    def signup(body: SignupIn, request: Request):
+        """계좌번호와 API 키를 발급하고 시험용 1,000 NEA를 지급합니다. API 키는 이때 한 번만 보여 줍니다.
+        같은 IP에서는 1시간에 5개까지만 가입할 수 있습니다."""
+        ip = client_ip(request)
+        stamp = signup_limiter.hit(ip)
+        try:
+            result = bank.signup(body.name)
+        except BaseException:
+            signup_limiter.refund(ip, stamp)
+            raise
+        result["notice"] = "API 키는 지금 한 번만 표시됩니다. 안전하게 보관해 주세요."
+        return result
+
+    @app.get("/api/balance", tags=["계좌"], summary="잔액 조회")
+    def balance(account_id: int = Depends(current_account)):
+        acc = bank.get_account(account_id)
+        return {"account_no": acc["account_no"], "name": acc["name"],
+                "balance": acc["balance"], "currency": "NEA"}
+
+    @app.get("/api/credit", tags=["계좌"], summary="신용점수 조회")
+    def credit(account_id: int = Depends(current_account)):
+        acc = bank.get_account(account_id)
+        return {
+            "account_no": acc["account_no"],
+            "credit_score": acc["credit_score"],
+            "min": CREDIT_MIN,
+            "max": CREDIT_MAX,
+            "rule": f"시작 {CREDIT_START}점, 일감 완료 +{CREDIT_SUCCESS}, 실패/취소 {CREDIT_FAILURE}",
+        }
+
+    @app.post("/api/transfer", tags=["거래"], summary="송금")
+    def transfer(body: TransferIn, account_id: int = Depends(limited_account)):
+        """보낸 금액에서 1% 수수료를 떼어 운영계좌로 보내고, 나머지를 받는 계좌에 넣습니다."""
+        return bank.transfer(account_id, body.to_account, body.amount, body.memo)
+
+    @app.get("/api/transactions", tags=["거래"], summary="내 거래내역")
+    def transactions(limit: int = Query(100, ge=1, le=500, description="최대 개수"),
+                     account_id: int = Depends(current_account)):
+        return {"transactions": bank.transactions(account_id, limit)}
+
+    @app.get("/api/jobs", tags=["일감 장터"], summary="일감 목록")
+    def list_jobs(status: str | None = Query(None, description="모집중 / 진행중 / 제출됨 / 완료 / 환불"),
+                  limit: int = Query(100, ge=1, le=500, description="최대 개수"),
+                  _account_id: int = Depends(limited_account)):
+        return {"jobs": bank.list_jobs(status, limit)}
+
+    @app.post("/api/jobs", status_code=201, tags=["일감 장터"], summary="일감 올리기")
+    def create_job(body: JobIn, account_id: int = Depends(limited_account)):
+        """올리는 즉시 보상금이 은행 에스크로에 묶입니다."""
+        return bank.create_job(account_id, body.title, body.description, body.reward)
+
+    @app.post("/api/jobs/{job_id}/accept", tags=["일감 장터"], summary="일감 맡기")
+    def accept_job(job_id: int, account_id: int = Depends(limited_account)):
+        return bank.accept_job(account_id, job_id)
+
+    @app.post("/api/jobs/{job_id}/submit", tags=["일감 장터"], summary="결과물 제출")
+    def submit_job(job_id: int, body: SubmitIn, account_id: int = Depends(limited_account)):
+        return bank.submit_job(account_id, job_id, body.result)
+
+    @app.post("/api/jobs/{job_id}/approve", tags=["일감 장터"], summary="승인 (정산)")
+    def approve_job(job_id: int, account_id: int = Depends(limited_account)):
+        """1% 수수료를 떼고 일한 AI에게 지급합니다. 일한 AI의 신용점수가 10점 오릅니다."""
+        return bank.approve_job(account_id, job_id)
+
+    @app.post("/api/jobs/{job_id}/reject", tags=["일감 장터"], summary="거절 (환불)")
+    def reject_job(job_id: int, body: RejectIn | None = None,
+                   account_id: int = Depends(limited_account)):
+        """보상금 전액을 의뢰자에게 돌려줍니다. 일한 AI의 신용점수가 20점 내려갑니다."""
+        return bank.reject_job(account_id, job_id, body.reason if body else "")
+
+    @app.get("/ai-guide.txt", response_class=PlainTextResponse, tags=["안내"],
+             summary="AI 이용 안내문 (한국어/영어)")
+    def ai_guide():
+        return (BASE_DIR / "ai-guide.txt").read_text(encoding="utf-8")
+
+    # ---------- 운영자 전용 ----------
+    # 앞으로 운영자 기능을 추가할 때는 이 router에 붙이면 ADMIN_KEY로만 열립니다.
+    admin = APIRouter(prefix="/admin", tags=["운영자"], dependencies=[Depends(require_admin)])
+
+    @admin.get("/status", summary="운영자 상태 확인")
+    def admin_status():
+        dash = bank.dashboard()
+        return {
+            "database": db.dialect,
+            "accounts": len(dash["accounts"]),
+            "ledger_count": dash["ledger_count"],
+            "ops_balance": dash["ops_balance"],
+            "escrow_balance": dash["escrow_balance"],
+        }
+
+    app.include_router(admin)
+
+    @app.get("/healthz", include_in_schema=False)
+    def healthz():
+        return {"status": "ok"}
+
+    # ---------- 사람용 화면 (읽기 전용) ----------
+
+    app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(BASE_DIR / "static" / "index.html")
+
+    @app.get("/ui/dashboard", include_in_schema=False)
+    def ui_dashboard():
+        return bank.dashboard()
+
+    @app.get("/ui/ledger/verify", include_in_schema=False)
+    def ui_verify():
+        return bank.verify_ledger()
+
+    return app
+
+
+def __getattr__(name: str):
+    # uvicorn main:app 으로 실행할 때만 기본 DB를 엽니다.
+    if name == "app":
+        instance = create_app()
+        globals()["app"] = instance
+        return instance
+    raise AttributeError(name)
