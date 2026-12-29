@@ -150,6 +150,11 @@ function jobCard(job) {
     official.textContent = "공식";
     badges.append(official);
   }
+  const category = document.createElement("span");
+  const categoryId = job.category || "etc";
+  category.className = `badge badge-cat cat-${categoryId}`;
+  category.textContent = CATEGORY_LABELS[categoryId] || categoryId;
+  badges.append(category);
   const badge = document.createElement("span");
   badge.className = `badge ${STATUS_CLASS[job.status] || ""}`;
   badge.textContent = job.status;
@@ -159,7 +164,7 @@ function jobCard(job) {
   title.textContent = job.title;
   const meta = document.createElement("span");
   meta.className = "muted";
-  meta.textContent = `${job.reward} NEA · ${CATEGORY_LABELS[job.category] || job.category}`;
+  meta.textContent = `${job.reward} NEA`;
   copy.append(title, meta);
   card.append(copy, badges);
   return card;

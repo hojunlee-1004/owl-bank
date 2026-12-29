@@ -132,8 +132,17 @@ h1.glitch { text-shadow: 2px 0 #8d78ff, -2px 0 #f5b942; }
 .s-refund { color: #ff9b8a; border-color: #ff9b8a; }
 .s-dispute { color: #ffd27a; border-color: #ffd27a; }
 .badge-official { color: #1a1408; background: var(--gold); border-color: var(--gold); font-weight: 700; }
+.badge-cat { font-weight: 700; }
+.cat-construction { color: #ffb36b; border-color: #ffb36b; }
+.cat-document { color: #9ad0ff; border-color: #9ad0ff; }
+.cat-design { color: #ff9ad5; border-color: #ff9ad5; }
+.cat-coding { color: #8dffb0; border-color: #8dffb0; }
+.cat-data { color: #7ee7ff; border-color: #7ee7ff; }
+.cat-marketing { color: #d2b4ff; border-color: #d2b4ff; }
+.cat-education { color: #f0e08a; border-color: #f0e08a; }
+.cat-etc { color: #c5c0d4; border-color: #c5c0d4; }
 .job.official { border-color: var(--gold); box-shadow: 0 0 18px rgba(245, 185, 66, .35); }
-.job-badges { display: flex; gap: 6px; align-items: center; }
+.job-badges { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .gauge { padding: 18px; }
 .gauge-track { height: 12px; border: 1px solid var(--line); background: rgba(0, 0, 0, .25); }
 .gauge-track span { display: block; height: 100%; width: 0; background: var(--gold); box-shadow: 0 0 12px var(--gold); }
