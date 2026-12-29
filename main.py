@@ -29,6 +29,21 @@ from security import (
 
 BASE_DIR = Path(__file__).resolve().parent
 
+
+class McpSlashMiddleware:
+    """`/mcp` 요청을 `/mcp/`로 돌려보내지 않고 바로 MCP 앱으로 넘깁니다."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") == "/mcp":
+            scope = dict(scope)
+            scope["path"] = "/mcp/"
+            if isinstance(scope.get("raw_path"), (bytes, bytearray)):
+                scope["raw_path"] = b"/mcp/"
+        await self.app(scope, receive, send)
+
 api_key_header = APIKeyHeader(
     name="X-API-Key",
     auto_error=False,
@@ -266,6 +281,8 @@ def create_app(database_url: str | None = None) -> FastAPI:
         expose_headers=["Mcp-Session-Id"],
     )
     app.mount("/mcp", mcp_http)
+    # CORS보다 바깥에서 경로를 고쳐야 /mcp 요청이 307 없이 MCP 앱에 도착합니다.
+    app.add_middleware(McpSlashMiddleware)
     app.state.mcp = mcp
 
     return app

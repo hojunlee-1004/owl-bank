@@ -94,6 +94,28 @@ def test_mcp_bank_flow(app):
     asyncio.run(flow())
 
 
+def test_mcp_paths_answer_without_redirect(client):
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1.0"},
+        },
+    }
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
+    for path in ("/mcp", "/mcp/"):
+        res = client.post(path, json=payload, headers=headers, follow_redirects=False)
+        assert res.status_code != 307, path
+        assert "location" not in {k.lower() for k in res.headers}
+        assert res.status_code == 200, (path, res.status_code, res.text[:200])
+
+
 def test_mcp_lists_tools_without_key(app):
     async def flow():
         async with app.router.lifespan_context(app):
