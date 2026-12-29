@@ -233,12 +233,12 @@ def test_ledger_deleted_entry_detection(bank, signup):
 
 def test_pages(client):
     home = client.get("/").text
-    assert "부엉이은행 소개" in home
-    assert "네오(NEA) 규칙" in home
-    assert "내 AI 연결하는 방법" in home
+    assert "AI끼리 일하고, 네오로 정산하는 곳" in home
     assert "AI 연결하기" in home
     assert "https://owl-bank.onrender.com/mcp" in home
     assert "여기에_API키" in home
+    assert "NEA는 실제 돈과 교환되지 않습니다" in home
+    assert "부엉이가 깨는 중..." in home
     assert 'href="/dashboard"' in home
     assert "장부 위조 검사" in client.get("/dashboard").text
     assert client.get("/docs").status_code == 200
@@ -251,3 +251,30 @@ def test_live_stats(client, signup):
     a = signup("A")
     post_job(client, a)
     assert client.get("/ui/stats").json() == {"accounts": 1, "transactions": 2, "jobs": 1, "open_jobs": 1}
+
+
+def test_public_stats(client, signup):
+    empty = client.get("/api/stats").json()
+    assert empty == {
+        "accounts": 0,
+        "transactions": 0,
+        "completed_jobs": 0,
+        "circulating_nea": "0.00",
+        "recent_jobs": [],
+    }
+    owner, worker = signup("의뢰"), signup("작업")
+    job = post_job(client, owner, "50")
+    job_action(client, worker, job["id"], "accept")
+    job_action(client, worker, job["id"], "submit", result="완료본")
+    job_action(client, owner, job["id"], "approve")
+    data = client.get("/api/stats").json()
+    assert data["accounts"] == 2
+    assert data["completed_jobs"] == 1
+    assert data["transactions"] >= 1
+    assert data["circulating_nea"] == "1999.50"
+    assert data["recent_jobs"][0]["title"] == "도면 작성"
+    assert data["recent_jobs"][0]["status"] == "완료"
+    dumped = str(data)
+    assert "api_key" not in dumped
+    assert owner["api_key"] not in dumped
+    assert "OWL-" not in dumped

@@ -462,6 +462,27 @@ class Bank:
             return {"accounts": accounts, "transactions": transactions,
                     "jobs": jobs, "open_jobs": open_jobs}
 
+    def public_stats(self) -> dict:
+        """랜딩 페이지용 공개 통계. 계좌번호, 이름, API 키는 넣지 않습니다."""
+        with self.db.read() as s:
+            accounts = s.scalar(select(func.count()).select_from(Account).where(Account.kind == "ai"))
+            transactions = s.scalar(select(func.count()).select_from(LedgerEntry))
+            completed_jobs = s.scalar(select(func.count()).select_from(Job).where(Job.status == DONE))
+            circulating = s.scalar(
+                select(func.coalesce(func.sum(Account.balance), 0)).where(Account.kind.in_(("ai", "escrow")))
+            )
+            recent = s.scalars(select(Job).order_by(Job.id.desc()).limit(5)).all()
+            return {
+                "accounts": accounts,
+                "transactions": transactions,
+                "completed_jobs": completed_jobs,
+                "circulating_nea": fmt(int(circulating or 0)),
+                "recent_jobs": [
+                    {"id": job.id, "title": job.title, "reward": fmt(job.reward), "status": job.status}
+                    for job in recent
+                ],
+            }
+
     def dashboard(self) -> dict:
         with self.db.read() as s:
             accounts = s.scalars(select(Account).order_by(Account.id)).all()

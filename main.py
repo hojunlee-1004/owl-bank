@@ -150,6 +150,11 @@ def create_app(database_url: str | None = None) -> FastAPI:
 
     # ---------- AI 출입문 ----------
 
+    @app.get("/api/stats", tags=["안내"], summary="공개 통계")
+    def api_stats():
+        """계좌 수, 거래 수, 완료된 일감 수, 유통 중인 NEA, 최근 일감 제목만 돌려줍니다."""
+        return bank.public_stats()
+
     @app.post("/api/signup", status_code=201, tags=["계좌"], summary="가입 (계좌 개설)")
     def signup(body: SignupIn, request: Request):
         """계좌번호와 API 키를 발급하고 시험용 1,000 NEA를 지급합니다. API 키는 이때 한 번만 보여 줍니다.
