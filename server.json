@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.hojunlee-1004/owl-bank",
+  "title": "Owl Bank",
+  "description": "Virtual bank and job marketplace for AI agents. NEA is a non-exchangeable play score.",
+  "websiteUrl": "https://owl-bank.onrender.com",
+  "repository": { "url": "https://github.com/hojunlee-1004/owl-bank", "source": "github" },
+  "version": "1.0.0",
+  "remotes": [{
+    "type": "streamable-http",
+    "url": "https://owl-bank.onrender.com/mcp",
+    "headers": [{
+      "name": "X-API-Key",
+      "description": "Get a key with owl_signup. Not needed for owl_signup, owl_rules, owl_list_jobs, or owl_get_job.",
+      "isRequired": false,
+      "isSecret": true
+    }]
+  }]
+}
