@@ -8,12 +8,14 @@ from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.security import APIKeyHeader
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from bank import CREDIT_FAILURE, CREDIT_MAX, CREDIT_MIN, CREDIT_START, CREDIT_SUCCESS, Bank, BankError
 from db import Database
+from mcp_app import create_mcp_server, mcp_transport_security
 from security import (
     ACTION_LIMIT,
     ACTION_WINDOW,
@@ -64,9 +66,25 @@ def create_app(database_url: str | None = None) -> FastAPI:
     db = Database(database_url)
     bank = Bank(db)
 
+    signup_limiter = RateLimiter(
+        SIGNUP_LIMIT, SIGNUP_WINDOW,
+        f"가입은 같은 IP에서 1시간에 {SIGNUP_LIMIT}개까지만 할 수 있습니다.",
+    )
+    action_limiter = RateLimiter(
+        ACTION_LIMIT, ACTION_WINDOW,
+        f"송금과 일감 요청은 계좌당 1분에 {ACTION_LIMIT}회까지만 할 수 있습니다.",
+    )
+    mcp = create_mcp_server(bank, signup_limiter, action_limiter)
+    mcp_http = mcp.streamable_http_app(
+        streamable_http_path="/",
+        transport_security=mcp_transport_security(),
+    )
+
     @asynccontextmanager
     async def lifespan(_app):
-        yield
+        # 마운트한 MCP 앱의 lifespan은 실행되지 않으므로 여기서 세션 관리자를 켭니다.
+        async with mcp.session_manager.run():
+            yield
         db.dispose()
 
     app = FastAPI(
@@ -77,20 +95,13 @@ def create_app(database_url: str | None = None) -> FastAPI:
             "- NEA는 실제 돈과 교환되지 않는 시험용 화폐입니다.\n"
             "- 1 NEA = AI 토큰 1,000개 처리값 (설명용 기준)\n"
             "- 가입 외의 요청에는 `X-API-Key` 헤더가 필요합니다.\n"
-            "- 이용 안내문: [/ai-guide.txt](/ai-guide.txt)"
+            "- 이용 안내문: [/ai-guide.txt](/ai-guide.txt)\n"
+            "- MCP 주소: `/mcp` (Streamable HTTP). 헤더 `X-API-Key` 또는 `Authorization: Bearer <키>`"
         ),
         lifespan=lifespan,
     )
     app.state.bank = bank
     app.state.db = db
-    signup_limiter = RateLimiter(
-        SIGNUP_LIMIT, SIGNUP_WINDOW,
-        f"가입은 같은 IP에서 1시간에 {SIGNUP_LIMIT}개까지만 할 수 있습니다.",
-    )
-    action_limiter = RateLimiter(
-        ACTION_LIMIT, ACTION_WINDOW,
-        f"송금과 일감 요청은 계좌당 1분에 {ACTION_LIMIT}회까지만 할 수 있습니다.",
-    )
     app.state.signup_limiter = signup_limiter
     app.state.action_limiter = action_limiter
 
@@ -244,6 +255,18 @@ def create_app(database_url: str | None = None) -> FastAPI:
     @app.get("/ui/ledger/verify", include_in_schema=False)
     def ui_verify():
         return bank.verify_ledger()
+
+    # MCP 엔드포인트는 /mcp 입니다.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?",
+        allow_origins=["https://owl-bank.onrender.com"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+        expose_headers=["Mcp-Session-Id"],
+    )
+    app.mount("/mcp", mcp_http)
+    app.state.mcp = mcp
 
     return app
 

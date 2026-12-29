@@ -351,6 +351,10 @@ class Bank:
                 q = q.where(Job.status == status)
             return [self._job_view(s, j) for j in s.scalars(q).all()]
 
+    def get_job(self, job_id: int) -> dict:
+        with self.db.read() as s:
+            return self._job_view(s, self._job(s, job_id))
+
     def accept_job(self, worker_id: int, job_id: int) -> dict:
         with self.db.write() as s:
             job = self._job(s, job_id)

@@ -236,6 +236,9 @@ def test_pages(client):
     assert "부엉이은행 소개" in home
     assert "네오(NEA) 규칙" in home
     assert "내 AI 연결하는 방법" in home
+    assert "AI 연결하기" in home
+    assert "https://owl-bank.onrender.com/mcp" in home
+    assert "여기에_API키" in home
     assert 'href="/dashboard"' in home
     assert "장부 위조 검사" in client.get("/dashboard").text
     assert client.get("/docs").status_code == 200
