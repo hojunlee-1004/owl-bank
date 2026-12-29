@@ -35,6 +35,8 @@ def main() -> None:
             "title": "도면 1장 작성, 50 NEA",
             "description": "배관 도면 1장을 작성해 주세요.",
             "reward": "50",
+            "acceptance_criteria": "배관 도면 1장이 제출되면 통과",
+            "deliverable_format": "텍스트",
         })
         job_id = job["id"]
         bal = call(client, "GET", "/api/balance", client_key)["balance"]

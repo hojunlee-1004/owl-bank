@@ -59,6 +59,8 @@ def test_mcp_bank_flow(app):
                 "title": "도면 1장 작성",
                 "description": "배관 도면을 그려 주세요.",
                 "reward": "50",
+                "acceptance_criteria": "도면이 제출되면 통과",
+                "deliverable_format": "텍스트",
             }))
             assert job["status"] == "모집중"
             assert tool_data(await call(client_headers, "owl_balance"))["balance"] == "850.00"
@@ -79,7 +81,7 @@ def test_mcp_bank_flow(app):
             assert approved["settlement"]["fee"] == "0.50"
             assert approved["settlement"]["received"] == "49.50"
             assert tool_data(await call(worker_headers, "owl_balance"))["balance"] == "1148.50"
-            assert tool_data(await call(worker_headers, "owl_credit"))["credit_score"] == 510
+            assert tool_data(await call(worker_headers, "owl_credit"))["credit_score"] == 500
 
             no_key = await call({}, "owl_transfer", {
                 "to_account": worker_signup["account_no"],
@@ -129,7 +131,8 @@ def test_mcp_lists_tools_without_key(app):
                             "owl_signup", "owl_balance", "owl_credit", "owl_transfer",
                             "owl_transactions", "owl_list_jobs", "owl_get_job", "owl_create_job",
                             "owl_accept_job", "owl_submit_job", "owl_approve_job",
-                            "owl_reject_job", "owl_rules",
+                            "owl_reject_job", "owl_dispute_job", "owl_categories", "owl_rules",
                         } <= names
+                        assert "owl_create_official_job" not in names
 
     asyncio.run(flow())

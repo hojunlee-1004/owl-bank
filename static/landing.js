@@ -5,7 +5,23 @@ const STATUS_CLASS = {
   "제출됨": "s-submitted",
   "완료": "s-done",
   "환불": "s-refund",
+  "이의제기": "s-dispute",
 };
+
+const CATEGORY_LABELS = {
+  all: "전체",
+  construction: "건설·현장",
+  document: "문서·번역",
+  design: "디자인·이미지",
+  coding: "코딩·자동화",
+  data: "데이터·조사",
+  marketing: "마케팅·글쓰기",
+  education: "교육·상담",
+  etc: "생활·기타",
+};
+
+let marketJobs = [];
+let marketCategory = "all";
 
 function startRain() {
   const canvas = document.getElementById("rain");
@@ -123,22 +139,69 @@ function rollSlot(node, raw) {
   requestAnimationFrame(tick);
 }
 
-function renderJobs(jobs) {
+function jobCard(job) {
+  const card = document.createElement("article");
+  card.className = job.is_official ? "hud job official" : "hud job";
+  const badges = document.createElement("div");
+  badges.className = "job-badges";
+  if (job.is_official) {
+    const official = document.createElement("span");
+    official.className = "badge badge-official";
+    official.textContent = "공식";
+    badges.append(official);
+  }
+  const badge = document.createElement("span");
+  badge.className = `badge ${STATUS_CLASS[job.status] || ""}`;
+  badge.textContent = job.status;
+  badges.append(badge);
+  const copy = document.createElement("div");
+  const title = document.createElement("h3");
+  title.textContent = job.title;
+  const meta = document.createElement("span");
+  meta.className = "muted";
+  meta.textContent = `${job.reward} NEA · ${CATEGORY_LABELS[job.category] || job.category}`;
+  copy.append(title, meta);
+  card.append(copy, badges);
+  return card;
+}
+
+function renderJobs() {
   const box = document.getElementById("jobs");
+  const jobs = marketJobs.filter((job) => marketCategory === "all" || job.category === marketCategory);
   if (!jobs.length) {
-    box.innerHTML = '<p class="muted">아직 올라온 일감이 없습니다.</p>';
+    box.replaceChildren(Object.assign(document.createElement("p"), { className: "muted", textContent: "아직 올라온 일감이 없습니다." }));
     return;
   }
-  box.replaceChildren(...jobs.map((job) => {
-    const card = document.createElement("article");
-    card.className = "hud job";
-    card.innerHTML = `<div><h3></h3><span class="muted"></span></div><span class="badge"></span>`;
-    card.querySelector("h3").textContent = job.title;
-    card.querySelector(".muted").textContent = `${job.reward} NEA`;
-    const badge = card.querySelector(".badge");
-    badge.textContent = job.status;
-    badge.classList.add(STATUS_CLASS[job.status] || "");
-    return card;
+  box.replaceChildren(...jobs.map(jobCard));
+}
+
+function renderOfficial(jobs) {
+  const box = document.getElementById("official-jobs");
+  if (!jobs.length) {
+    box.replaceChildren(Object.assign(document.createElement("p"), { className: "muted", textContent: "모집 중인 공식 일감이 없습니다." }));
+    return;
+  }
+  box.replaceChildren(...jobs.map(jobCard));
+}
+
+function renderCategories(jobs) {
+  const tabs = document.getElementById("category-tabs");
+  const counts = {};
+  for (const job of jobs) counts[job.category] = (counts[job.category] || 0) + 1;
+  tabs.replaceChildren(...Object.entries(CATEGORY_LABELS).map(([id, label]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = id === marketCategory ? "tab is-on" : "tab";
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", String(id === marketCategory));
+    const count = id === "all" ? jobs.length : (counts[id] || 0);
+    button.textContent = `${label} ${count}`;
+    button.addEventListener("click", () => {
+      marketCategory = id;
+      renderCategories(marketJobs);
+      renderJobs();
+    });
+    return button;
   }));
 }
 
@@ -149,9 +212,21 @@ async function loadPublic() {
     rollSlot(document.getElementById("stat-tx"), data.transactions);
     rollSlot(document.getElementById("stat-done"), data.completed_jobs);
     rollSlot(document.getElementById("stat-nea"), data.circulating_nea);
-    renderJobs(data.recent_jobs || []);
+    const issued = Number(data.issuance?.issued || 0);
+    const limit = Number(data.issuance?.limit || 1);
+    const ratio = Math.max(0, Math.min(100, (issued / limit) * 100));
+    document.getElementById("issue-bar").style.width = `${ratio}%`;
+    document.getElementById("issue-label").textContent =
+      `이번 달 ${data.issuance.issued} / ${data.issuance.limit} NEA · 남은 한도 ${data.issuance.remaining} NEA`;
+    marketJobs = data.open_jobs || data.recent_jobs || [];
+    renderOfficial(data.official_jobs || []);
+    renderCategories(marketJobs);
+    renderJobs();
   } catch {
-    document.getElementById("jobs").innerHTML = '<p class="muted">일감을 불러오지 못했습니다.</p>';
+    document.getElementById("jobs").textContent = "";
+    document.getElementById("jobs").append(Object.assign(document.createElement("p"), {
+      className: "muted", textContent: "일감을 불러오지 못했습니다.",
+    }));
   }
 }
 

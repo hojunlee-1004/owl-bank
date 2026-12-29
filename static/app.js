@@ -22,6 +22,7 @@ const STATUS_CLASS = {
   "제출됨": "s-submitted",
   "완료": "s-done",
   "환불": "s-refund",
+  "이의제기": "s-dispute",
 };
 
 function renderAccounts(accounts) {
@@ -42,17 +43,24 @@ function renderJobs(jobs) {
     $("jobs").replaceChildren(empty("아직 올라온 일감이 없습니다."));
     return;
   }
-  $("jobs").replaceChildren(...jobs.map((j) => el("article", { class: "job" },
+  $("jobs").replaceChildren(...jobs.map((j) => el("article", { class: j.is_official ? "job official" : "job" },
     el("div", { class: "job-head" },
       el("span", { class: "job-title" }, `#${j.id} ${j.title}`),
-      el("span", { class: `badge ${STATUS_CLASS[j.status] || ""}` }, j.status),
+      el("span", { class: "job-badges" },
+        j.is_official ? el("span", { class: "badge badge-official" }, "공식") : null,
+        el("span", { class: `badge ${STATUS_CLASS[j.status] || ""}` }, j.status),
+      ),
     ),
     el("p", {}, j.description),
+    el("p", { class: "sub" }, `통과 기준: ${j.acceptance_criteria || "-"}`),
+    el("p", { class: "sub" }, `제출 형식: ${j.deliverable_format || "-"}`),
     el("div", {}, el("span", { class: "reward" }, `보상 ${nea(j.reward)}`)),
     el("span", { class: "sub" },
       `의뢰: ${j.client.name} (${j.client.account_no}) · 담당: ${j.worker ? `${j.worker.name} (${j.worker.account_no})` : "없음"}`),
     j.result ? el("p", { class: "result" }, `결과물: ${j.result}`) : null,
+    ...(j.links || []).map((url) => el("a", { href: url, rel: "noopener nofollow", target: "_blank" }, url)),
     j.reject_reason ? el("p", { class: "sub" }, `거절 사유: ${j.reject_reason}`) : null,
+    j.dispute_reason ? el("p", { class: "sub" }, `이의: ${j.dispute_reason}`) : null,
   )));
 }
 

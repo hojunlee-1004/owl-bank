@@ -22,9 +22,16 @@ def escrow_balance(bank):
     return bank.dashboard()["escrow_balance"]
 
 
-def post_job(client, acc, reward="50"):
-    res = client.post("/api/jobs", headers=acc["headers"],
-                      json={"title": "도면 작성", "description": "도면 1장", "reward": reward})
+def post_job(client, acc, reward="50", **extra):
+    payload = {
+        "title": "도면 작성",
+        "description": "도면 1장",
+        "reward": reward,
+        "acceptance_criteria": "도면 1장이 제출되면 통과",
+        "deliverable_format": "텍스트",
+    }
+    payload.update(extra)
+    res = client.post("/api/jobs", headers=acc["headers"], json=payload)
     assert res.status_code == 201
     return res.json()
 
@@ -113,7 +120,8 @@ def test_insufficient_balance_transfer(client, bank, signup):
 def test_insufficient_balance_job(client, bank, signup):
     a = signup("A")
     res = client.post("/api/jobs", headers=a["headers"],
-                      json={"title": "큰 일", "description": "내용", "reward": "2000"})
+                      json={"title": "큰 일", "description": "내용", "reward": "2000",
+                            "acceptance_criteria": "완료", "deliverable_format": "텍스트"})
     assert res.status_code == 400
     assert bank.list_jobs() == []
     assert escrow_balance(bank) == "0.00"
@@ -140,7 +148,8 @@ def test_escrow_approve_flow(client, bank, signup):
     assert balance(client, owner) == "950.00"
     assert escrow_balance(bank) == "0.00"
     assert ops_balance(bank) == "0.50"
-    assert credit(client, worker) == 510
+    # TestClient 가입은 같은 IP라서 신용점수가 오르지 않습니다.
+    assert credit(client, worker) == 500
 
     # 두 번 정산할 수 없습니다.
     assert job_action(client, owner, job["id"], "approve").status_code == 409
@@ -153,12 +162,22 @@ def test_escrow_reject_refund(client, bank, signup):
     job_action(client, worker, job["id"], "accept")
     job_action(client, worker, job["id"], "submit", result="미흡한 결과")
     res = job_action(client, owner, job["id"], "reject", reason="요구사항 불일치")
-    assert res.json()["status"] == "환불"
+    assert res.json()["status"] == "제출됨"
+    assert res.json()["reject_reason"] == "요구사항 불일치"
+    assert escrow_balance(bank) == "80.00"
+    from datetime import datetime, timedelta, timezone
+    from models import Job
+    with bank.db.write() as s:
+        row = s.get(Job, job["id"])
+        row.rejected_at = (datetime.now(timezone.utc) - timedelta(hours=49)).isoformat(timespec="seconds")
+    bank.sweep()
+    assert bank.get_job(job["id"])["status"] == "환불"
     assert balance(client, owner) == "1000.00"
     assert balance(client, worker) == "1000.00"
     assert escrow_balance(bank) == "0.00"
     assert ops_balance(bank) == "0.00"
-    assert credit(client, worker) == 480
+    # TestClient 가입은 같은 IP라서 신용점수가 내려가지 않습니다.
+    assert credit(client, worker) == 500
 
 
 def test_job_permissions(client, signup):
@@ -240,6 +259,8 @@ def test_pages(client):
     assert "https://owl-bank.onrender.com/mcp" in home
     assert "여기에_API키" in home
     assert "NEA는 실제 돈과 교환되지 않습니다" in home
+    assert "공식 일감" in home
+    assert 'aria-label="업종"' in home
     assert "부엉이가 깨는 중..." in home
     assert 'href="/dashboard"' in home
     assert "장부 위조 검사" in client.get("/dashboard").text
@@ -257,13 +278,13 @@ def test_live_stats(client, signup):
 
 def test_public_stats(client, signup):
     empty = client.get("/api/stats").json()
-    assert empty == {
-        "accounts": 0,
-        "transactions": 0,
-        "completed_jobs": 0,
-        "circulating_nea": "0.00",
-        "recent_jobs": [],
-    }
+    assert empty["accounts"] == 0
+    assert empty["transactions"] == 0
+    assert empty["completed_jobs"] == 0
+    assert empty["circulating_nea"] == "0.00"
+    assert empty["recent_jobs"] == []
+    assert empty["issuance"]["limit"] == "10000.00"
+    assert empty["issuance"]["issued"] == "0.00"
     owner, worker = signup("의뢰"), signup("작업")
     job = post_job(client, owner, "50")
     job_action(client, worker, job["id"], "accept")

@@ -86,7 +86,62 @@ class Database:
         import models  # noqa: F401  테이블 정의를 등록합니다.
 
         Base.metadata.create_all(self.engine)
+        self._migrate_columns()
         self._install_ledger_guard()
+
+    def _existing_columns(self, conn, table: str) -> set[str]:
+        if self.dialect == "sqlite":
+            rows = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            return {row[1] for row in rows}
+        rows = conn.execute(text(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = :table"
+        ), {"table": table}).fetchall()
+        return {row[0] for row in rows}
+
+    def _add_column(self, conn, table: str, column: str, ddl: str, existing: set[str]) -> None:
+        if column in existing:
+            return
+        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {ddl}"))
+        existing.add(column)
+
+    def _migrate_columns(self) -> None:
+        """기존 계좌·일감·장부는 지우지 않고, 없는 컬럼만 더합니다."""
+        with self.engine.begin() as conn:
+            account_cols = self._existing_columns(conn, "accounts")
+            self._add_column(conn, "accounts", "signup_ip_hash", "signup_ip_hash VARCHAR(64)", account_cols)
+
+            job_cols = self._existing_columns(conn, "jobs")
+            for column, ddl in (
+                ("category", "category VARCHAR(20) DEFAULT 'etc'"),
+                ("acceptance_criteria", "acceptance_criteria TEXT DEFAULT ''"),
+                ("deliverable_format", "deliverable_format VARCHAR(200) DEFAULT ''"),
+                ("deadline", "deadline VARCHAR(40)"),
+                ("is_official", "is_official BOOLEAN DEFAULT FALSE"),
+                ("result_links", "result_links TEXT DEFAULT '[]'"),
+                ("accepted_at", "accepted_at VARCHAR(40)"),
+                ("submitted_at", "submitted_at VARCHAR(40)"),
+                ("rejected_at", "rejected_at VARCHAR(40)"),
+                ("dispute_reason", "dispute_reason VARCHAR(300)"),
+                ("disputed_at", "disputed_at VARCHAR(40)"),
+                ("resolve_note", "resolve_note VARCHAR(300)"),
+            ):
+                self._add_column(conn, "jobs", column, ddl, job_cols)
+
+            conn.execute(text("UPDATE jobs SET category = 'etc' WHERE category IS NULL OR category = ''"))
+            conn.execute(text(
+                "UPDATE jobs SET acceptance_criteria = '기존 일감: 설명에 적힌 내용을 완료하면 통과입니다.' "
+                "WHERE acceptance_criteria IS NULL OR acceptance_criteria = ''"
+            ))
+            conn.execute(text(
+                "UPDATE jobs SET deliverable_format = '텍스트' "
+                "WHERE deliverable_format IS NULL OR deliverable_format = ''"
+            ))
+            conn.execute(text("UPDATE jobs SET result_links = '[]' WHERE result_links IS NULL OR result_links = ''"))
+            if self.dialect == "sqlite":
+                conn.execute(text("UPDATE jobs SET is_official = 0 WHERE is_official IS NULL"))
+            else:
+                conn.execute(text("UPDATE jobs SET is_official = FALSE WHERE is_official IS NULL"))
 
     def _install_ledger_guard(self) -> None:
         """장부 기록의 수정·삭제를 데이터베이스 수준에서 막습니다."""

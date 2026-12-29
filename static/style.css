@@ -120,6 +120,11 @@ td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: t
 .s-submitted { background: #efe4fb; color: #6a3d9a; }
 .s-done { background: #e1f2e6; color: #2c7344; }
 .s-refund { background: #fbe3df; color: #a23a2b; }
+.s-dispute { background: #fff1cc; color: #8a5a10; }
+.badge-official { background: #f2a93b; color: #3d2a1e; }
+.job.official { border-color: #f2a93b; background: #fff8e8; }
+.job-badges { display: flex; gap: 6px; }
+.job a { display: block; color: var(--brown-dark); overflow-wrap: anywhere; }
 
 .wake {
   display: flex;

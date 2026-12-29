@@ -10,7 +10,8 @@ from main import create_app  # noqa: E402
 
 
 @pytest.fixture
-def app(tmp_path):
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEED_OFFICIAL_JOBS", "false")
     return create_app(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
 
 
