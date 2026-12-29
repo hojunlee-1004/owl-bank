@@ -1,5 +1,6 @@
 """부엉이은행 FastAPI 서버."""
 
+import os
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
@@ -23,6 +24,9 @@ from security import (
     SIGNUP_WINDOW,
     RateLimitError,
     RateLimiter,
+    AdminLockout,
+    admin_key_header,
+    admin_key_matches,
     client_ip,
     require_admin,
 )
@@ -119,6 +123,8 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app.state.db = db
     app.state.signup_limiter = signup_limiter
     app.state.action_limiter = action_limiter
+    admin_lockout = AdminLockout()
+    app.state.admin_lockout = admin_lockout
 
     @app.exception_handler(BankError)
     async def bank_error(_req: Request, exc: BankError):
@@ -268,12 +274,25 @@ def create_app(database_url: str | None = None) -> FastAPI:
     def ui_stats():
         return bank.stats()
 
+    def require_dashboard_admin(request: Request, provided: str | None = Depends(admin_key_header)) -> None:
+        ip = client_ip(request)
+        admin_lockout.check(ip)
+        if not os.environ.get("ADMIN_KEY", "").strip():
+            raise BankError("운영자 기능이 꺼져 있습니다.", 403)
+        if not provided:
+            raise BankError("운영자만 볼 수 있습니다.", 401)
+        if not admin_key_matches(provided):
+            admin_lockout.fail(ip)
+            admin_lockout.check(ip)
+            raise BankError("운영자만 볼 수 있습니다.", 401)
+        admin_lockout.succeed(ip)
+
     @app.get("/ui/dashboard", include_in_schema=False)
-    def ui_dashboard():
+    def ui_dashboard(_admin: None = Depends(require_dashboard_admin)):
         return bank.dashboard()
 
     @app.get("/ui/ledger/verify", include_in_schema=False)
-    def ui_verify():
+    def ui_verify(_admin: None = Depends(require_dashboard_admin)):
         return bank.verify_ledger()
 
     # MCP 엔드포인트는 /mcp 입니다.

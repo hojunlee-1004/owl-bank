@@ -86,9 +86,60 @@ admin_key_header = APIKeyHeader(
 )
 
 
+def admin_key_matches(provided: str | None) -> bool:
+    expected = os.environ.get("ADMIN_KEY", "").strip()
+    if not expected or not provided:
+        return False
+    left = provided.encode("utf-8")
+    right = expected.encode("utf-8")
+    if len(left) != len(right):
+        return False
+    return hmac.compare_digest(left, right)
+
+
 def require_admin(provided: str | None = Depends(admin_key_header)) -> None:
     expected = os.environ.get("ADMIN_KEY", "").strip()
     if not expected:
         raise BankError("운영자 기능이 꺼져 있습니다.", 403)
-    if not provided or not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
+    if not admin_key_matches(provided):
         raise BankError("운영자 키가 올바르지 않습니다.", 401)
+
+
+class AdminLockout:
+    """운영자 키를 5번 틀린 IP를 10분 동안 막습니다."""
+
+    def __init__(self, limit: int = 5, block_seconds: int = 600, clock=time.monotonic):
+        self.limit = limit
+        self.block_seconds = block_seconds
+        self.clock = clock
+        self._failures: dict[str, int] = {}
+        self._blocked_until: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def check(self, ip: str) -> None:
+        with self._lock:
+            until = self._blocked_until.get(ip)
+            if until is None:
+                return
+            remaining = until - self.clock()
+            if remaining <= 0:
+                self._blocked_until.pop(ip, None)
+                self._failures.pop(ip, None)
+                return
+            minutes = max(1, math.ceil(remaining / 60))
+            raise RateLimitError(
+                f"운영자 키를 여러 번 틀려 {minutes}분 동안 접속이 제한됩니다.",
+                max(1, math.ceil(remaining)),
+            )
+
+    def fail(self, ip: str) -> None:
+        with self._lock:
+            count = self._failures.get(ip, 0) + 1
+            self._failures[ip] = count
+            if count >= self.limit:
+                self._blocked_until[ip] = self.clock() + self.block_seconds
+
+    def succeed(self, ip: str) -> None:
+        with self._lock:
+            self._failures.pop(ip, None)
+            self._blocked_until.pop(ip, None)

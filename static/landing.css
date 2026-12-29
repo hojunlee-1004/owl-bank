@@ -44,6 +44,8 @@ code, pre { font-family: "JetBrains Mono", ui-monospace, monospace; }
 .logo img { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; box-shadow: 0 0 10px rgba(245, 185, 66, .45); }
 .nav-links { display: flex; gap: 18px; margin-left: auto; }
 .nav-links a, .footer a { text-decoration: none; color: var(--muted); }
+.nav-operator { font-size: .78rem; color: var(--muted); text-decoration: none; }
+.nav-cta.nav-operator { margin-left: 4px; }
 .nav-links a:hover, .footer a:hover { color: var(--gold); }
 .nav-toggle, .mobile-menu { display: none; }
 

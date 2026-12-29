@@ -139,6 +139,12 @@ td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: t
 .empty { color: var(--muted); text-align: center; padding: 20px 0; margin: 0; }
 .rules ul { margin: 0; padding-left: 20px; }
 footer { text-align: center; color: var(--muted); padding: 0 0 28px; font-size: .88rem; }
+.admin-gate { max-width: 420px; }
+.admin-gate form { display: grid; gap: 8px; margin-top: 12px; }
+.admin-gate input {
+  font: inherit; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px;
+}
+.admin-error { color: var(--bad); font-weight: 700; }
 
 /* 소개 페이지 */
 html { scroll-behavior: smooth; }

@@ -95,6 +95,28 @@ def test_admin_requires_env_key(client, monkeypatch):
     assert res.json()["database"] == "sqlite"
 
 
+def test_dashboard_requires_admin_key(client, monkeypatch):
+    key = secrets.token_urlsafe(16)
+    monkeypatch.setenv("ADMIN_KEY", key)
+    assert client.get("/ui/dashboard").status_code == 401
+    assert client.get("/ui/ledger/verify").status_code == 401
+    assert client.get("/ui/dashboard", headers={"X-Admin-Key": "wrong"}).status_code == 401
+    ok = client.get("/ui/dashboard", headers={"X-Admin-Key": key})
+    assert ok.status_code == 200
+    assert "accounts" in ok.json()
+    assert client.get("/api/stats").status_code == 200
+    assert client.get("/ui/stats").status_code == 200
+
+
+def test_dashboard_lockout_after_five_failures(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "correct-admin-key")
+    for _ in range(4):
+        assert client.get("/ui/dashboard", headers={"X-Admin-Key": "wrong"}).status_code == 401
+    blocked = client.get("/ui/dashboard", headers={"X-Admin-Key": "wrong"})
+    assert blocked.status_code == 429
+    assert client.get("/ui/dashboard", headers={"X-Admin-Key": "correct-admin-key"}).status_code == 429
+
+
 def test_dashboard_is_read_only(app, client):
     for route in app.routes:
         path = getattr(route, "path", "")

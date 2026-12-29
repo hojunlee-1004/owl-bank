@@ -79,14 +79,94 @@ function renderLedger(entries) {
     [["번호"], ["구분"], ["보낸 곳"], ["받은 곳"], ["금액", "num"], ["해시"], ["시각"]], rows));
 }
 
+const ADMIN_STORE = "owl-admin-key";
+
+function adminKey() {
+  return sessionStorage.getItem(ADMIN_STORE) || "";
+}
+
+function showGate(message) {
+  $("dashboard-body").hidden = true;
+  $("admin-gate").hidden = false;
+  $("lock").hidden = true;
+  $("refresh").hidden = true;
+  const err = $("admin-error");
+  if (message) {
+    err.hidden = false;
+    err.textContent = message;
+  } else {
+    err.hidden = true;
+  }
+}
+
+function showDashboard() {
+  $("admin-gate").hidden = true;
+  $("dashboard-body").hidden = false;
+  $("lock").hidden = false;
+  $("refresh").hidden = false;
+}
+
+async function adminFetch(url) {
+  const key = adminKey();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      cache: "no-store",
+      signal: controller.signal,
+      headers: key ? { "X-Admin-Key": key } : {},
+    });
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status}`);
+      err.status = res.status;
+      try { err.detail = (await res.json()).error; } catch { err.detail = ""; }
+      throw err;
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function adminJson(url) {
+  const started = Date.now();
+  const slow = setTimeout(() => showWake("서버 응답을 기다리고 있습니다."), SLOW_NOTICE_MS);
+  try {
+    while (true) {
+      try {
+        const data = await adminFetch(url);
+        hideWake();
+        return data;
+      } catch (err) {
+        if (!isWaking(err)) {
+          hideWake();
+          throw err;
+        }
+        clearTimeout(slow);
+        const elapsed = Date.now() - started;
+        if (elapsed + RETRY_MS > MAX_WAIT_MS) {
+          showWake("60초 동안 연결하지 못했습니다. 새로고침을 눌러 다시 시도해 주세요.", true);
+          throw err;
+        }
+        const seconds = Math.round(elapsed / 1000);
+        showWake(`3초마다 다시 연결합니다. (${seconds}초 / 최대 60초)`);
+        await sleep(RETRY_MS);
+      }
+    }
+  } finally {
+    clearTimeout(slow);
+  }
+}
+
 let loading = false;
 let gaveUp = false;
 
 async function load() {
-  if (loading) return;
+  if (loading || !adminKey()) return;
   loading = true;
   try {
-    const d = await getJsonWithWake("/ui/dashboard");
+    const d = await adminJson("/ui/dashboard");
+    showDashboard();
     gaveUp = false;
     $("stat-accounts").textContent = `${d.accounts.length}개`;
     $("stat-ops").textContent = nea(d.ops_balance);
@@ -95,7 +175,12 @@ async function load() {
     renderAccounts(d.accounts);
     renderJobs(d.jobs);
     renderLedger(d.ledger);
-  } catch {
+  } catch (err) {
+    if (err.status === 401 || err.status === 403 || err.status === 429) {
+      sessionStorage.removeItem(ADMIN_STORE);
+      showGate(err.status === 429 ? (err.detail || "운영자만 볼 수 있습니다") : "운영자만 볼 수 있습니다");
+      return;
+    }
     gaveUp = true;
     $("accounts").replaceChildren(empty("정보를 불러오지 못했습니다. 서버가 켜져 있는지 확인해 주세요."));
   } finally {
@@ -109,7 +194,7 @@ async function verify() {
   btn.disabled = true;
   btn.textContent = "검사 중…";
   try {
-    const r = await getJsonWithWake("/ui/ledger/verify");
+    const r = await adminJson("/ui/ledger/verify");
     box.className = `verify-result ${r.ok ? "ok" : "bad"}`;
     box.replaceChildren(
       el("strong", {}, r.message),
@@ -117,7 +202,12 @@ async function verify() {
         ? el("div", {}, "마지막 해시: ", el("code", {}, r.last_hash))
         : el("ul", {}, ...r.problems.map((p) => el("li", {}, p))),
     );
-  } catch {
+  } catch (err) {
+    if (err.status === 401 || err.status === 403 || err.status === 429) {
+      sessionStorage.removeItem(ADMIN_STORE);
+      showGate(err.status === 429 ? (err.detail || "운영자만 볼 수 있습니다") : "운영자만 볼 수 있습니다");
+      return;
+    }
     box.className = "verify-result bad";
     box.textContent = "검사를 실행하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
   } finally {
@@ -129,7 +219,25 @@ async function verify() {
 
 $("refresh").addEventListener("click", load);
 $("verify").addEventListener("click", verify);
-load();
+$("lock").addEventListener("click", () => {
+  sessionStorage.removeItem(ADMIN_STORE);
+  $("admin-key").value = "";
+  showGate("");
+});
+$("admin-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  sessionStorage.setItem(ADMIN_STORE, $("admin-key").value.trim());
+  $("admin-key").value = "";
+  gaveUp = false;
+  await load();
+});
+
+if (adminKey()) {
+  showDashboard();
+  load();
+} else {
+  showGate("");
+}
 setInterval(() => {
-  if (!gaveUp) load();
+  if (!gaveUp && adminKey()) load();
 }, 5000);

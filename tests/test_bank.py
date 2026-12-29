@@ -185,7 +185,9 @@ def test_credit_bounds(bank):
 
 # ---------- 장부 ----------
 
-def test_ledger_chain_is_valid(client, bank, signup):
+def test_ledger_chain_is_valid(client, bank, signup, monkeypatch):
+    key = "test-admin-key"
+    monkeypatch.setenv("ADMIN_KEY", key)
     a, b = signup("A"), signup("B")
     client.post("/api/transfer", headers=a["headers"],
                 json={"to_account": b["account_no"], "amount": "10"})
@@ -193,7 +195,7 @@ def test_ledger_chain_is_valid(client, bank, signup):
         entries = s.scalars(select(LedgerEntry).order_by(LedgerEntry.id)).all()
     for prev, cur in zip(entries, entries[1:]):
         assert cur.prev_hash == prev.hash
-    result = client.get("/ui/ledger/verify").json()
+    result = client.get("/ui/ledger/verify", headers={"X-Admin-Key": key}).json()
     assert result["ok"] is True
     assert result["checked"] == 4
 

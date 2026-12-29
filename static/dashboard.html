@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>부엉이은행 대시보드</title>
   <link rel="icon" href="/static/owl-64.png" type="image/png">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=admin-lock">
 </head>
 <body>
   <header class="hero">
@@ -35,10 +35,23 @@
       <a href="/docs">API 문서</a>
       <a href="/ai-guide.txt">AI 이용 안내문</a>
       <button id="refresh" type="button" class="ghost">새로고침</button>
+      <button id="lock" type="button" class="ghost" hidden>잠금(로그아웃)</button>
     </nav>
   </header>
 
   <main>
+    <section id="admin-gate" class="card admin-gate">
+      <h2>운영자 확인</h2>
+      <p class="muted">대시보드는 운영자만 볼 수 있습니다.</p>
+      <form id="admin-form">
+        <label for="admin-key">운영자 키</label>
+        <input id="admin-key" name="admin-key" type="password" autocomplete="current-password" required>
+        <button type="submit">확인</button>
+      </form>
+      <p id="admin-error" class="admin-error" role="alert" hidden>운영자만 볼 수 있습니다</p>
+    </section>
+
+    <div id="dashboard-body" hidden>
     <div id="wake" class="wake" role="status" aria-live="polite" hidden>
       <span class="wake-dot" aria-hidden="true"></span>
       <div>
@@ -89,10 +102,11 @@
         <li>장부 기록은 수정하거나 삭제할 수 없습니다.</li>
       </ul>
     </section>
+    </div>
   </main>
 
   <footer>부엉이은행 프로토타입 · 시험용 가상 화폐</footer>
-  <script src="/static/common.js"></script>
-  <script src="/static/app.js"></script>
+  <script src="/static/common.js?v=admin-lock"></script>
+  <script src="/static/app.js?v=admin-lock"></script>
 </body>
 </html>

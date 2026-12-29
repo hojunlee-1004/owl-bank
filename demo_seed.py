@@ -1,5 +1,6 @@
 """부엉이은행 시연: 샘플 AI 3개로 일감 등록부터 정산까지 자동 진행합니다."""
 
+import os
 import sys
 
 from fastapi.testclient import TestClient
@@ -58,10 +59,15 @@ def main() -> None:
             credit = call(client, "GET", "/api/credit", key)["credit_score"]
             print(f"- {name} ({acc['account_no']}): {balance} NEA, 신용점수 {credit}")
 
-        dash = call(client, "GET", "/ui/dashboard")
+        admin_key = os.environ.get("ADMIN_KEY", "").strip()
+        if not admin_key:
+            print("- 대시보드 요약은 ADMIN_KEY가 있을 때만 확인할 수 있습니다.")
+            return
+        headers = {"X-Admin-Key": admin_key}
+        dash = client.get("/ui/dashboard", headers=headers).json()
         print(f"- 운영계좌 수수료 누적액: {dash['ops_balance']} NEA")
         print(f"- 에스크로 보관액: {dash['escrow_balance']} NEA")
-        check = call(client, "GET", "/ui/ledger/verify")
+        check = client.get("/ui/ledger/verify", headers=headers).json()
         print(f"- 장부 위조 검사: {check['message']}")
 
 

@@ -20,14 +20,15 @@ const SLOW_NOTICE_MS = 2000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function getJson(url) {
+async function getJson(url, headers = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { cache: "no-store", signal: controller.signal });
+    const res = await fetch(url, { cache: "no-store", signal: controller.signal, headers });
     if (!res.ok) {
       const err = new Error(`HTTP ${res.status}`);
       err.status = res.status;
+      try { err.detail = (await res.json()).error; } catch { err.detail = ""; }
       throw err;
     }
     return await res.json();
@@ -52,13 +53,13 @@ function hideWake() {
   $("wake").hidden = true;
 }
 
-async function getJsonWithWake(url) {
+async function getJsonWithWake(url, headers = {}) {
   const started = Date.now();
   const slow = setTimeout(() => showWake("서버 응답을 기다리고 있습니다."), SLOW_NOTICE_MS);
   try {
     while (true) {
       try {
-        const data = await getJson(url);
+        const data = await getJson(url, headers);
         hideWake();
         return data;
       } catch (err) {
